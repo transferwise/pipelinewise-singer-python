@@ -3,6 +3,7 @@ import collections
 import datetime
 import functools
 import orjson
+import re
 import time
 from warnings import warn
 
@@ -109,6 +110,20 @@ def load_json(path):
         return orjson.loads(fil.read())
 
 
+ISO_DATETIME = re.compile(
+    r"^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}"
+    r"(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?$"
+)
+
+
+def _submicrosecond_digits(dtimestr):
+    """Return the fractional-second digits beyond microseconds."""
+    match = re.search(r"\.(\d+)", dtimestr)
+    if not match:
+        return ""
+    return match.group(1)[6:].rstrip("0")
+
+
 def update_state(state, entity, dtime):
     if dtime is None:
         return
@@ -119,7 +134,28 @@ def update_state(state, entity, dtime):
     if entity not in state:
         state[entity] = dtime
 
-    if dtime >= state[entity]:
+    current = state[entity]
+    previous, new = current, dtime
+    if (
+        isinstance(current, str)
+        and isinstance(dtime, str)
+        and ISO_DATETIME.match(current)
+        and ISO_DATETIME.match(dtime)
+    ):
+        try:
+            parsed_previous = strptime_to_utc(current)
+            parsed_new = strptime_to_utc(dtime)
+        except (ValueError, OverflowError):
+            # Unparseable values, or offsets that push the UTC time outside
+            # the datetime range, keep the previous string comparison.
+            pass
+        else:
+            # datetime stops at microseconds; keep any finer digits so that
+            # timestamps differing only there are still ordered.
+            previous = (parsed_previous, _submicrosecond_digits(current))
+            new = (parsed_new, _submicrosecond_digits(dtime))
+
+    if new >= previous:
         state[entity] = dtime
 
 
