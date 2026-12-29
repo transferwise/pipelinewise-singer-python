@@ -134,3 +134,29 @@ class TestHandleException(unittest.TestCase):
         def foo():
             raise RuntimeError('foo')
         self.assertRaises(RuntimeError, foo)
+
+
+class TestUpdateState(unittest.TestCase):
+    def test_advances_to_later_fractional_timestamp(self):
+        state = {"stream": "2026-01-01T00:00:00Z"}
+        u.update_state(state, "stream", "2026-01-01T00:00:00.500000Z")
+        self.assertEqual(state["stream"], "2026-01-01T00:00:00.500000Z")
+
+    def test_does_not_move_backwards_across_time_zones(self):
+        state = {"stream": "2026-01-01T05:00:00Z"}
+        u.update_state(state, "stream", "2026-01-01T10:00:00+05:30")
+        self.assertEqual(state["stream"], "2026-01-01T05:00:00Z")
+
+    def test_advances_across_time_zones(self):
+        state = {"stream": "2026-01-01T10:00:00+05:30"}
+        u.update_state(state, "stream", "2026-01-01T05:00:00Z")
+        self.assertEqual(state["stream"], "2026-01-01T05:00:00Z")
+
+    def test_preserves_numeric_state_comparison(self):
+        state = {"stream": 10}
+        u.update_state(state, "stream", 9)
+        self.assertEqual(state["stream"], 10)
+        u.update_state(state, "stream", 11)
+        self.assertEqual(state["stream"], 11)
+        u.update_state(state, "stream", None)
+        self.assertEqual(state["stream"], 11)

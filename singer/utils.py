@@ -3,6 +3,7 @@ import collections
 import datetime
 import functools
 import orjson
+import re
 import time
 from warnings import warn
 
@@ -109,6 +110,12 @@ def load_json(path):
         return orjson.loads(fil.read())
 
 
+ISO_DATETIME = re.compile(
+    r"^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}"
+    r"(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?$"
+)
+
+
 def update_state(state, entity, dtime):
     if dtime is None:
         return
@@ -119,7 +126,23 @@ def update_state(state, entity, dtime):
     if entity not in state:
         state[entity] = dtime
 
-    if dtime >= state[entity]:
+    current = state[entity]
+    previous, new = current, dtime
+    if (
+        isinstance(current, str)
+        and isinstance(dtime, str)
+        and ISO_DATETIME.match(current)
+        and ISO_DATETIME.match(dtime)
+    ):
+        try:
+            parsed_previous = strptime_to_utc(current)
+            parsed_new = strptime_to_utc(dtime)
+        except ValueError:
+            pass
+        else:
+            previous, new = parsed_previous, parsed_new
+
+    if new >= previous:
         state[entity] = dtime
 
 
