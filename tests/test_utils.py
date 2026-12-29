@@ -160,3 +160,38 @@ class TestUpdateState(unittest.TestCase):
         self.assertEqual(state["stream"], 11)
         u.update_state(state, "stream", None)
         self.assertEqual(state["stream"], 11)
+
+    def test_keeps_later_timestamp_beyond_microseconds(self):
+        state = {"stream": "2026-01-01T00:00:00.123456900Z"}
+        u.update_state(state, "stream", "2026-01-01T00:00:00.123456100Z")
+        self.assertEqual(state["stream"], "2026-01-01T00:00:00.123456900Z")
+
+    def test_advances_beyond_microseconds(self):
+        state = {"stream": "2026-01-01T00:00:00.123456100Z"}
+        u.update_state(state, "stream", "2026-01-01T00:00:00.123456900Z")
+        self.assertEqual(state["stream"], "2026-01-01T00:00:00.123456900Z")
+
+    def test_orders_submicrosecond_digits_of_different_lengths(self):
+        # .12345610 is 100ns, which is earlier than .1234569 (900ns).
+        state = {"stream": "2026-01-01T00:00:00.1234569Z"}
+        u.update_state(state, "stream", "2026-01-01T00:00:00.12345610Z")
+        self.assertEqual(state["stream"], "2026-01-01T00:00:00.1234569Z")
+        state = {"stream": "2026-01-01T00:00:00.12345610Z"}
+        u.update_state(state, "stream", "2026-01-01T00:00:00.1234569Z")
+        self.assertEqual(state["stream"], "2026-01-01T00:00:00.1234569Z")
+
+    def test_trailing_zeros_beyond_microseconds_are_equal(self):
+        state = {"stream": "2026-01-01T00:00:00.1234561Z"}
+        u.update_state(state, "stream", "2026-01-01T00:00:00.123456100Z")
+        self.assertEqual(state["stream"], "2026-01-01T00:00:00.123456100Z")
+
+    def test_utc_overflow_falls_back_to_string_comparison(self):
+        state = {}
+        u.update_state(state, "stream", "9999-12-31T23:59:59-05:00")
+        self.assertEqual(state["stream"], "9999-12-31T23:59:59-05:00")
+        state = {"stream": "9999-12-31T23:59:59-05:00"}
+        u.update_state(state, "stream", "9999-12-31T23:59:58-05:00")
+        self.assertEqual(state["stream"], "9999-12-31T23:59:59-05:00")
+        state = {"stream": "0001-01-01T00:00:00+05:00"}
+        u.update_state(state, "stream", "0001-01-01T00:00:01+05:00")
+        self.assertEqual(state["stream"], "0001-01-01T00:00:01+05:00")

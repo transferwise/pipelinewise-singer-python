@@ -116,6 +116,14 @@ ISO_DATETIME = re.compile(
 )
 
 
+def _submicrosecond_digits(dtimestr):
+    """Return the fractional-second digits beyond microseconds."""
+    match = re.search(r"\.(\d+)", dtimestr)
+    if not match:
+        return ""
+    return match.group(1)[6:].rstrip("0")
+
+
 def update_state(state, entity, dtime):
     if dtime is None:
         return
@@ -137,10 +145,15 @@ def update_state(state, entity, dtime):
         try:
             parsed_previous = strptime_to_utc(current)
             parsed_new = strptime_to_utc(dtime)
-        except ValueError:
+        except (ValueError, OverflowError):
+            # Unparseable values, or offsets that push the UTC time outside
+            # the datetime range, keep the previous string comparison.
             pass
         else:
-            previous, new = parsed_previous, parsed_new
+            # datetime stops at microseconds; keep any finer digits so that
+            # timestamps differing only there are still ordered.
+            previous = (parsed_previous, _submicrosecond_digits(current))
+            new = (parsed_new, _submicrosecond_digits(dtime))
 
     if new >= previous:
         state[entity] = dtime
